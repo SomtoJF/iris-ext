@@ -509,6 +509,7 @@ export default function App() {
             </button>
           )}
           <h1 className="truncate text-base font-semibold text-violet-700">
+            <img src="/iris-mark.png" alt="" className="mr-2 inline-block size-5 object-contain align-text-bottom" />
             {session?.application
               ? `${session.application.jobTitle} — ${session.application.companyName}`
               : session
