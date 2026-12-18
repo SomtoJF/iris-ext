@@ -44,11 +44,18 @@ export interface ResumeSummary {
   fileName: string;
 }
 
+export interface ApplicationCompany {
+  name: string;
+  domain: string;
+  description: string;
+}
+
 export interface JobApplicationComprehensiveResponse {
   id: string;
   url: string;
   jobTitle: string;
   companyName: string;
+  company: ApplicationCompany | null;
   status: JobApplicationStatus;
   coverLetter: string | null;
   coverLetterStatus?: CoverLetterStatus;
@@ -75,9 +82,10 @@ export async function fetchIncompleteApplications(
   return { applications: body.data.data, total: body.data.total };
 }
 
-export async function fetchApplicationComprehensive(id: string): Promise<JobApplicationComprehensiveResponse> {
+export async function fetchApplicationComprehensive(id: string, signal?: AbortSignal): Promise<JobApplicationComprehensiveResponse> {
   const res = await fetch(`${API_URL}/jobs/${id}/comprehensive`, {
     credentials: "include",
+    signal,
   });
 
   if (!res.ok) throw new Error(`Failed to fetch application comprehensive (${res.status})`);

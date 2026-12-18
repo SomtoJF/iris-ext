@@ -8,7 +8,7 @@ import {
   type JobApplicationQuestions,
   type JobApplicationSummary,
 } from "@/services/jobs";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import FieldsTab from "./FieldsTab";
 import AnswersTab from "./AnswersTab";
 import { JobDescription } from "./JobDescription";
@@ -16,6 +16,7 @@ import { DocumentPanel } from "./DocumentPanel";
 import { FieldsComposer } from "./FieldsComposer";
 import { fetchResumes, type Resume } from "@/services/resume";
 import { cn } from "@/lib/utils";
+import { API_URL } from "@/lib/config";
 
 interface Props {
   applicationId: string | null;
@@ -60,7 +61,7 @@ export default function ApplicationScreen({
   onMarkedApplied,
   questionsRefreshKey = 0,
 }: Props) {
-  const [completeApplication, setCompleteApplication] =
+  const [loadedApplication, setCompleteApplication] =
     useState<JobApplicationComprehensiveResponse | null>(null);
   const [currentTab, setCurrentTab] = useState<"fields" | "answers">("fields");
   const [resumes, setResumes] = useState<Resume[]>([]);
@@ -68,13 +69,22 @@ export default function ApplicationScreen({
   const [initiateError, setInitiateError] = useState<string | null>(null);
   const [tabsOpen, setTabsOpen] = useState(false);
 
+  const pendingDetails = useRef<AbortController | null>(null);
+  const completeApplication = loadedApplication?.id === applicationId ? loadedApplication : null;
   const isNewApplication = applicationId == null;
   const savedQuestions: JobApplicationQuestions[] =
     completeApplication?.questions ?? [];
 
   const loadComprehensive = useCallback(async (id: string) => {
-    const data = await fetchApplicationComprehensive(id);
-    setCompleteApplication(data);
+    pendingDetails.current?.abort();
+    const request = new AbortController();
+    pendingDetails.current = request;
+    try {
+      const data = await fetchApplicationComprehensive(id, request.signal);
+      if (!request.signal.aborted) setCompleteApplication(data);
+    } catch (error) {
+      if (!request.signal.aborted) console.error(error);
+    }
   }, []);
 
   useEffect(() => {
@@ -82,7 +92,26 @@ export default function ApplicationScreen({
       setCompleteApplication(null);
       return;
     }
-    loadComprehensive(applicationId).catch(console.error);
+    const events = new EventSource(`${API_URL}/realtime/events`, { withCredentials: true });
+    events.onopen = () => void loadComprehensive(applicationId);
+    events.onmessage = (message) => {
+      try {
+        const { action, data } = JSON.parse(message.data);
+        if (action === "APPLICATION_COMPANY_UPDATED" && data?.id === applicationId) {
+          void loadComprehensive(applicationId);
+        }
+      } catch {
+        // An invalid event does not affect the open application.
+      }
+    };
+    return () => {
+      events.close();
+      pendingDetails.current?.abort();
+    };
+  }, [applicationId, loadComprehensive]);
+
+  useEffect(() => {
+    if (applicationId != null) void loadComprehensive(applicationId);
   }, [applicationId, questionsRefreshKey, loadComprehensive]);
 
   useEffect(() => {
@@ -144,6 +173,10 @@ export default function ApplicationScreen({
             tabsOpen ? "max-h-40 shrink-0" : "flex-1",
           )}
         >
+          <div className="mb-3 flex items-center gap-2">
+            <CompanyIcon name={completeApplication.company?.name ?? completeApplication.companyName} domain={completeApplication.company?.domain} />
+            <span className="font-medium">{completeApplication.company?.name ?? completeApplication.companyName}</span>
+          </div>
           <JobDescription markdown={completeApplication.jobDescription} />
           {completeApplication.coverLetter?.trim() ? (
             <DocumentPanel
@@ -290,4 +323,14 @@ export default function ApplicationScreen({
       )}
     </div>
   );
+}
+
+function CompanyIcon({ name, domain }: { name: string; domain?: string }) {
+  const [failedDomain, setFailedDomain] = useState<string>();
+  if (domain && domain !== failedDomain) {
+    const src = `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`;
+    return <img src={src} alt="" className="size-6 shrink-0 rounded" onError={() => setFailedDomain(domain)} />;
+  }
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join("").toUpperCase();
+  return <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded bg-violet-100 text-xs font-semibold text-violet-700">{initials || "?"}</span>;
 }
