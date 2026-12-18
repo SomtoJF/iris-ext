@@ -154,8 +154,7 @@ export default function ApplicationScreen({
         );
       }
 
-      const resumeId = resumes.find((r) => r.isActive)?.id;
-      const summary = await initiateApplication({ url, resumeId });
+      const summary = await initiateApplication({ url });
       onApplicationCreated(summary);
     } catch (e) {
       setInitiateError(e instanceof Error ? e.message : String(e));
